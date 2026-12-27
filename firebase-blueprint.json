@@ -1,0 +1,212 @@
+{
+  "entities": {
+    "Category": {
+      "title": "Category",
+      "description": "A sticker category shown on the WhatsApp Stickers Hub storefront.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "Display name of the category."
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "pattern": "^[a-z0-9-]+$",
+          "description": "URL-safe lowercase category slug."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Short summary of stickers in this category."
+        },
+        "emoji": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 16,
+          "description": "Optional visual symbol for the category."
+        },
+        "sortOrder": {
+          "type": "number",
+          "description": "Display ordering index (0..1000)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": ["name", "slug", "description", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Sticker": {
+      "title": "Sticker",
+      "description": "A downloadable WhatsApp sticker with WebP or PNG image file.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Title of the sticker."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Short description and usage context."
+        },
+        "categoryId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Document ID of the parent category."
+        },
+        "categoryName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "Denormalized category display name."
+        },
+        "imageUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "Relative upload path or HTTPS URL for the sticker image."
+        },
+        "storagePath": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional Firebase Storage object path or local upload key."
+        },
+        "format": {
+          "type": "string",
+          "enum": ["webp", "png"],
+          "description": "Original image file format."
+        },
+        "fileSizeBytes": {
+          "type": "number",
+          "description": "File size in bytes (max 5 MB)."
+        },
+        "width": {
+          "type": "number",
+          "description": "Image width in pixels."
+        },
+        "height": {
+          "type": "number",
+          "description": "Image height in pixels."
+        },
+        "isTrending": {
+          "type": "boolean",
+          "description": "Whether featured on the Trending Stickers page."
+        },
+        "isPublished": {
+          "type": "boolean",
+          "description": "Whether visible to public visitors."
+        },
+        "downloadCount": {
+          "type": "number",
+          "description": "Total completed downloads counter."
+        },
+        "tags": {
+          "type": "array",
+          "description": "Optional search keywords (max 8 items)."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the admin who created the sticker."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "categoryId",
+        "categoryName",
+        "imageUrl",
+        "format",
+        "fileSizeBytes",
+        "width",
+        "height",
+        "isTrending",
+        "isPublished",
+        "downloadCount",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Allowlisted admin UID record checked by Firestore rules.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "description": "Granted admin role."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when granted."
+        }
+      },
+      "required": ["role", "createdAt"]
+    },
+    "AppMeta": {
+      "title": "AppMeta",
+      "description": "Internal metadata such as one-time starter seeding flag.",
+      "type": "object",
+      "properties": {
+        "starterSeeded": {
+          "type": "boolean",
+          "description": "Whether starter categories and stickers were seeded."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated."
+        }
+      },
+      "required": ["starterSeeded", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "Category" },
+      "description": "Publicly readable sticker categories managed exclusively by admins."
+    },
+    "/stickers/{stickerId}": {
+      "schema": { "$ref": "Sticker" },
+      "description": "Downloadable stickers; public users can read published items and atomically increment downloadCount by 1."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "AdminUser" },
+      "description": "Trusted admin allowlist documents; read by self or admin only, writes forbidden from clients."
+    },
+    "/app_meta/{docId}": {
+      "schema": { "$ref": "AppMeta" },
+      "description": "Admin-managed application metadata such as starter seed sentinel."
+    }
+  }
+}

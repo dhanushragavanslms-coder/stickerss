@@ -1,0 +1,178 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified()
+        && (
+          request.auth.token.email == 'dhanushragavan79@gmail.com'
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    function isSafeImageUrl(url) {
+      return url is string
+        && url.size() >= 1
+        && url.size() <= 1000
+        && (
+          url.matches('^https://.*')
+          || url.matches('^/api/uploads/[a-zA-Z0-9_\\-.]+$')
+          || url.matches('^/src/assets/images/[a-zA-Z0-9_\\-.]+$')
+        );
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidCategory(data) {
+      return data.keys().hasAll(['name', 'slug', 'description', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'slug', 'description', 'emoji', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 50
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 50 && data.slug.matches('^[a-z0-9-]+$')
+        && data.description is string && data.description.size() <= 240
+        && (!('emoji' in data) || (data.emoji is string && data.emoji.size() <= 16))
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSticker(data) {
+      return data.keys().hasAll([
+          'name', 'description', 'categoryId', 'categoryName', 'imageUrl',
+          'format', 'fileSizeBytes', 'width', 'height',
+          'isTrending', 'isPublished', 'downloadCount',
+          'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'description', 'categoryId', 'categoryName', 'imageUrl',
+          'storagePath', 'format', 'fileSizeBytes', 'width', 'height',
+          'isTrending', 'isPublished', 'downloadCount', 'tags',
+          'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.description is string && data.description.size() <= 500
+        && isValidId(data.categoryId)
+        && data.categoryName is string && data.categoryName.size() >= 1 && data.categoryName.size() <= 50
+        && isSafeImageUrl(data.imageUrl)
+        && (!('storagePath' in data) || (data.storagePath is string && data.storagePath.size() <= 300))
+        && data.format in ['webp', 'png']
+        && data.fileSizeBytes is number && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 5242880
+        && data.width is number && data.width >= 64 && data.width <= 2048
+        && data.height is number && data.height >= 64 && data.height <= 2048
+        && data.isTrending is bool
+        && data.isPublished is bool
+        && data.downloadCount is int && data.downloadCount >= 0 && data.downloadCount <= 100000000
+        && (!('tags' in data) || (data.tags is list && data.tags.size() <= 8 && (data.tags.size() == 0 || data.tags[0] is string)))
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAppMeta(data) {
+      return data.keys().hasAll(['starterSeeded', 'updatedAt'])
+        && data.keys().hasOnly(['starterSeeded', 'updatedAt'])
+        && data.starterSeeded is bool
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collections ---
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId);
+      allow list: if resource.data.sortOrder >= 0;
+
+      allow create: if isAdmin()
+        && isValidId(categoryId)
+        && isValidCategory(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(categoryId)
+        && isValidCategory(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'slug', 'description', 'emoji', 'sortOrder', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(categoryId);
+    }
+
+    match /stickers/{stickerId} {
+      allow get: if isValidId(stickerId) && (existing().isPublished == true || isAdmin());
+      allow list: if resource.data.isPublished == true || isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(stickerId)
+        && isValidSticker(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().downloadCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/categories/$(incoming().categoryId));
+
+      allow update: if isValidId(stickerId) && isValidSticker(incoming()) && (
+        // Tier 1: Verified Admin full metadata update
+        (
+          isAdmin()
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/categories/$(incoming().categoryId))
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'description', 'categoryId', 'categoryName', 'imageUrl',
+            'storagePath', 'format', 'fileSizeBytes', 'width', 'height',
+            'isTrending', 'isPublished', 'tags', 'updatedAt'
+          ])
+        )
+        ||
+        // Tier 2: Public atomic download counter increment by +1 only
+        (
+          existing().isPublished == true
+          && incoming().diff(existing()).affectedKeys().hasOnly(['downloadCount'])
+          && incoming().downloadCount == existing().downloadCount + 1
+        )
+      );
+
+      allow delete: if isAdmin() && isValidId(stickerId);
+    }
+
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /app_meta/{docId} {
+      allow get: if isValidId(docId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(docId)
+        && isValidAppMeta(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}

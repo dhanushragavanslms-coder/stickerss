@@ -1,0 +1,6 @@
+{
+  "name": "WhatsApp Stickers Hub",
+  "description": "Browse, search, download transparent WebP/PNG WhatsApp stickers, export sticker packs, and manage categories and uploads with Firebase.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
